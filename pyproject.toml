@@ -7,7 +7,7 @@ name = "agent-queue"
 version = "0.1.0"
 description = "A file-backed task queue that lets several worker agents coordinate with leases, optimistic locking, handoffs and a tamper-evident audit log."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 dependencies = []
 classifiers = [
