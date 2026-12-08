@@ -30,7 +30,7 @@ from agent_queue.clock import Clock, SystemClock
 from agent_queue.errors import ConflictError, LeaseLostError, QueueError
 from agent_queue.models import CLAIMED, DEAD, DONE, PENDING, Claim, Item
 
-_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
 class FileQueueStore:
@@ -62,7 +62,7 @@ class FileQueueStore:
                 fcntl.flock(fh, fcntl.LOCK_UN)
 
     def _path(self, item_id: str) -> Path:
-        if not _ID_RE.match(item_id):
+        if not isinstance(item_id, str) or not _ID_RE.fullmatch(item_id):
             raise QueueError(f"invalid item id {item_id!r}")
         return self._items_dir / f"{item_id}.json"
 

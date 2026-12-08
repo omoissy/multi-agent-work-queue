@@ -4,7 +4,8 @@ Select with the environment:
 
 * ``AGENT_QUEUE_LLM=mock`` (default)
 * ``AGENT_QUEUE_LLM=openai`` plus ``AGENT_QUEUE_LLM_MODEL`` and ``AGENT_QUEUE_LLM_API_KEY``;
-  optionally ``AGENT_QUEUE_LLM_BASE_URL`` for any OpenAI-compatible endpoint.
+  optionally ``AGENT_QUEUE_LLM_BASE_URL`` for any OpenAI-compatible endpoint. The base URL
+  must use https, except for localhost, 127.0.0.1 and ::1, where http is allowed.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import urllib.request
 from collections import Counter
 from collections.abc import Mapping
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 
 class LLM(Protocol):
@@ -73,13 +75,39 @@ def _field(prompt: str, name: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def check_base_url(base_url: str) -> str:
+    """Return the base URL without a trailing slash, or raise ValueError.
+
+    The API key is sent as a bearer token, so a remote endpoint must use https. Plain http is
+    accepted only for a server on the same machine.
+    """
+    parts = urlsplit(base_url)
+    scheme = parts.scheme.lower()
+    host = (parts.hostname or "").lower()
+    if not host:
+        raise ValueError(f"LLM base URL {base_url!r} has no host")
+    if parts.username or parts.password:
+        raise ValueError("LLM base URL must not carry credentials")
+    if scheme == "https":
+        return base_url.rstrip("/")
+    if scheme == "http" and host in _LOCAL_HOSTS:
+        return base_url.rstrip("/")
+    raise ValueError(
+        f"LLM base URL {base_url!r} must use https (http is allowed only for localhost, "
+        "127.0.0.1 and ::1)"
+    )
+
+
 class OpenAICompatibleLLM:
     """Minimal chat-completions client using only the standard library."""
 
     def __init__(self, model: str, api_key: str, base_url: str = "https://api.openai.com/v1"):
         self.model = model
         self.api_key = api_key
-        self.base_url = base_url.rstrip("/")
+        self.base_url = check_base_url(base_url)
 
     def _post(self, body: dict[str, Any]) -> dict[str, Any]:
         request = urllib.request.Request(
@@ -118,5 +146,8 @@ def llm_from_env(env: Mapping[str, str] | None = None) -> LLM:
         if not model or not key:
             raise SystemExit("AGENT_QUEUE_LLM=openai needs AGENT_QUEUE_LLM_MODEL and API key")
         base = env.get("AGENT_QUEUE_LLM_BASE_URL", "https://api.openai.com/v1")
-        return OpenAICompatibleLLM(model, key, base)
+        try:
+            return OpenAICompatibleLLM(model, key, base)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     raise SystemExit(f"unknown AGENT_QUEUE_LLM value {kind!r} (use 'mock' or 'openai')")

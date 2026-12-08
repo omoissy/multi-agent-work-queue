@@ -69,7 +69,7 @@ Other commands:
 
 ```bash
 make install-dev    # pytest + ruff
-make test           # 38 tests
+make test           # 65 tests
 make lint           # ruff check + format check
 make verify-log     # re-verify out/queue/audit.jsonl
 python -m agent_queue demo --agents 2 --ttl 1.0 --no-faults
@@ -212,6 +212,9 @@ export AGENT_QUEUE_LLM_BASE_URL=https://api.openai.com/v1   # optional
 make demo
 ```
 
+The base URL must use https. Plain http is accepted only for `localhost`, `127.0.0.1` and
+`::1`, because the API key is sent as a bearer token.
+
 Real output is non-deterministic, so rework counts and retries will differ from the example.
 CI never uses this path.
 
@@ -236,7 +239,7 @@ acknowledgement. Add your own to check a new handler survives them.
 
 ## Tests
 
-`make test` runs 38 tests, including:
+`make test` runs 65 tests, including:
 
 | Behaviour | Test file |
 | --- | --- |
@@ -244,9 +247,10 @@ acknowledgement. Add your own to check a new handler survives them.
 | Lease expiry, reclaim, fencing out the old holder, renew, poison items | `test_lease.py` |
 | Handoff through all stages, QA rework with a limit | `test_handoff.py` |
 | Idempotent completion and retry, backoff windows, dead-lettering | `test_idempotency.py` |
-| Hash chain: edits, deletions, reordering, truncation, long records | `test_audit_log.py` |
+| Hash chain: edits, mid-log deletions and reordering fail verification; tail truncation still verifies and shows only as a changed head hash; long records | `test_audit_log.py` |
 | End to end with 4 threads and scripted failures; CLI; LLM adapters | `test_pipeline.py` |
 | Backoff bounds and an agent backing off after a lost race | `test_backoff.py` |
+| Item ids are matched in full; the LLM base URL must be https unless it is local | `test_validation.py` |
 
 ## Project layout
 
