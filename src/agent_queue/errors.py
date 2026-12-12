@@ -27,5 +27,19 @@ class LeaseLostError(QueueError):
         self.item_id = item_id
 
 
+class HandoffRejected(QueueError):
+    """A completion named a next stage the pipeline does not allow from the current stage.
+
+    The item is left as it was, still leased to the caller, so nothing is lost or skipped.
+    """
+
+    def __init__(self, item_id: str, from_stage: str, to_stage: str | None) -> None:
+        target = "finish" if to_stage is None else repr(to_stage)
+        super().__init__(f"handoff of {item_id!r} from {from_stage!r} to {target} is not allowed")
+        self.item_id = item_id
+        self.from_stage = from_stage
+        self.to_stage = to_stage
+
+
 class PermanentError(Exception):
     """Raised by a stage handler for input that retrying cannot fix. Dead-letters the item."""

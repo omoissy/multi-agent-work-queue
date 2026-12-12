@@ -11,7 +11,7 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,14 @@ from agent_queue.llm import LLM
 from agent_queue.models import Item
 
 STAGES = ("ingest", "summarize", "qa", "publish")
+# Allowed handoffs. QA is the only stage that can send work back, and nothing reaches
+# publish without passing QA. None means the item is finished.
+TRANSITIONS: dict[str, tuple[str | None, ...]] = {
+    "ingest": ("summarize",),
+    "summarize": ("qa",),
+    "qa": ("publish", "summarize"),
+    "publish": (None,),
+}
 SYSTEM_PROMPT = (
     "You summarize research abstracts. Reply with JSON only: "
     '{"summary": one sentence, "key_terms": three terms taken from the abstract}.'
@@ -38,6 +46,14 @@ class StageOutcome:
 
 
 Handler = Callable[[Item], StageOutcome]
+
+
+def uncovered_stages(
+    agent_stages: Iterable[tuple[str, Iterable[str]]], stages: Iterable[str] = STAGES
+) -> list[str]:
+    """Stages that no agent serves. An item handed to one would wait forever."""
+    served = {stage for _, owned in agent_stages for stage in owned}
+    return [stage for stage in stages if stage not in served]
 
 
 def next_stage(stage: str) -> str | None:

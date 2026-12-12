@@ -17,7 +17,7 @@ from agent_queue.backoff import Backoff
 from agent_queue.faults import FaultPlan, demo_plan
 from agent_queue.llm import LLM, MockLLM
 from agent_queue.models import DEAD, DONE
-from agent_queue.stages import STAGES, build_handlers
+from agent_queue.stages import STAGES, TRANSITIONS, build_handlers, uncovered_stages
 from agent_queue.store import FileQueueStore
 
 SAMPLE_PATH = Path(__file__).parent / "data" / "sample_papers.jsonl"
@@ -53,11 +53,16 @@ def run_pipeline(cfg: RunConfig) -> dict[str, Any]:
     """Run all agents until every item is done or dead-lettered; return the run summary."""
     if not 1 <= cfg.agents <= len(AGENT_STAGES):
         raise ValueError(f"agents must be between 1 and {len(AGENT_STAGES)}")
+    missing = uncovered_stages(AGENT_STAGES[: cfg.agents])
+    if missing:
+        raise ValueError(f"no agent serves stage(s) {', '.join(missing)}; items would never finish")
     if cfg.out_dir.exists():
         shutil.rmtree(cfg.out_dir)
     cfg.out_dir.mkdir(parents=True)
 
-    store = FileQueueStore(cfg.out_dir / "queue", max_attempts=cfg.max_attempts)
+    store = FileQueueStore(
+        cfg.out_dir / "queue", max_attempts=cfg.max_attempts, transitions=TRANSITIONS
+    )
     handlers = build_handlers(cfg.llm or MockLLM(), cfg.out_dir)
     plan: FaultPlan = demo_plan() if cfg.faults else FaultPlan()
     for record in load_sample(cfg.sample):

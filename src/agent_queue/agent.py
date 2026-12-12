@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 
 from agent_queue.backoff import Backoff
 from agent_queue.clock import Clock
-from agent_queue.errors import ConflictError, LeaseLostError, PermanentError
+from agent_queue.errors import ConflictError, HandoffRejected, LeaseLostError, PermanentError
 from agent_queue.faults import CRASH, LOSE_ACK, STALL, AckLost, FaultPlan, SimulatedCrash
 from agent_queue.models import Claim
 from agent_queue.stages import STAGES, Handler, StageOutcome
@@ -71,7 +71,8 @@ class Agent:
             self.clock.sleep(self.restart_delay)
         except LeaseLostError:
             pass  # already audited by the store; another agent owns the item now
-        except PermanentError as exc:
+        except (PermanentError, HandoffRejected) as exc:
+            # A handler that names an illegal next stage will do it again on retry.
             self._fail(claim, str(exc), permanent=True)
         except Exception as exc:
             self._fail(claim, f"{type(exc).__name__}: {exc}")

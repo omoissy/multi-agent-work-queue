@@ -20,14 +20,14 @@ import json
 import os
 import re
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 from agent_queue.audit import AuditLog
 from agent_queue.clock import Clock, SystemClock
-from agent_queue.errors import ConflictError, LeaseLostError, QueueError
+from agent_queue.errors import ConflictError, HandoffRejected, LeaseLostError, QueueError
 from agent_queue.models import CLAIMED, DEAD, DONE, PENDING, Claim, Item
 
 _ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -40,8 +40,13 @@ class FileQueueStore:
         clock: Clock | None = None,
         max_attempts: int = 3,
         max_rework: int = 2,
+        transitions: Mapping[str, Collection[str | None]] | None = None,
     ) -> None:
+        """``transitions`` maps each stage to the next stages it may hand off to (``None``
+        means finish). When it is set, any other handoff raises :class:`HandoffRejected`.
+        """
         self.root = Path(root)
+        self.transitions = {stage: frozenset(nxt) for stage, nxt in (transitions or {}).items()}
         self.clock: Clock = clock or SystemClock()
         self.max_attempts = max_attempts
         self.max_rework = max_rework
@@ -219,6 +224,9 @@ class FileQueueStore:
                 return item
             self._check_holder(item, token, agent)
             stage = item.stage
+            if self.transitions and next_stage not in self.transitions.get(stage, frozenset()):
+                self._log(agent, "handoff_rejected", item_id, from_stage=stage, to_stage=next_stage)
+                raise HandoffRejected(item_id, stage, next_stage)
             item.artifacts[stage] = result
             item.completed_tokens.append(token)
             item.attempts = 0
