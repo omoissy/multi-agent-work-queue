@@ -30,7 +30,12 @@ just with more confident prose:
 - A retry after a lost acknowledgement applies the same step twice.
 - Afterwards nobody can say who did what, or whether the record was edited.
 
-This repo shows small, testable answers to each one.
+- An agent hands work to a stage nobody serves, or skips QA on the way to publish.
+- The agent pool has no one for one of the stages, so items stop there.
+
+This repo shows small, testable answers to each one. [docs/failure-modes.md](docs/failure-modes.md)
+maps twelve failure modes from a published taxonomy of multi-agent failures to the mechanism
+that handles each and the test that triggers it.
 
 ## Quickstart
 
@@ -69,7 +74,7 @@ Other commands:
 
 ```bash
 make install-dev    # pytest + ruff
-make test           # 65 tests
+make test           # 82 tests
 make lint           # ruff check + format check
 make verify-log     # re-verify out/queue/audit.jsonl
 python -m agent_queue demo --agents 2 --ttl 1.0 --no-faults
@@ -172,6 +177,11 @@ example after a lost acknowledgement) returns the current item and logs
 - **Typed handoffs.** Each stage writes its own artifact (`artifacts["ingest"]`,
   `["summarize"]`, ...) and names the next stage. QA can send an item *back* with feedback;
   a rework limit dead-letters items that never converge.
+- **A transition map for handoffs.** `FileQueueStore(transitions=TRANSITIONS)` only accepts
+  the handoffs the pipeline allows (`summarize -> qa`, `qa -> publish` or back to
+  `summarize`). Any other handoff raises `HandoffRejected`, logs `handoff_rejected`, and
+  leaves the item where it was. The runner also refuses an agent pool that leaves a stage
+  unserved.
 - **No model judges a model.** Quality checks are deterministic (length bounds, term count,
   every key term must appear in the source abstract).
 - **Injectable clock and RNG.** Tests advance a `FakeClock` instead of sleeping, and backoff
@@ -239,7 +249,7 @@ acknowledgement. Add your own to check a new handler survives them.
 
 ## Tests
 
-`make test` runs 65 tests, including:
+`make test` runs 82 tests, including:
 
 | Behaviour | Test file |
 | --- | --- |
@@ -251,6 +261,7 @@ acknowledgement. Add your own to check a new handler survives them.
 | End to end with 4 threads and scripted failures; CLI; LLM adapters | `test_pipeline.py` |
 | Backoff bounds and an agent backing off after a lost race | `test_backoff.py` |
 | Item ids are matched in full; the LLM base URL must be https unless it is local | `test_validation.py` |
+| One test per multi-agent failure mode: duplicate work, lost handoff, skipped QA, deadlocked pool, poison item, lost feedback, and more | `test_failure_modes.py` |
 
 ## Project layout
 
