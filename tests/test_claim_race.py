@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from agent_queue import ConflictError, FileQueueStore
+from agent_queue.stages import TRANSITIONS
 from conftest import events
 
 
@@ -52,7 +53,7 @@ def test_stale_version_is_rejected_even_if_item_looks_free(store: FileQueueStore
 
 def _claim_in_process(args: tuple[str, str, int]) -> str:
     root, name, version = args
-    store = FileQueueStore(Path(root))
+    store = FileQueueStore(Path(root), transitions=TRANSITIONS)
     try:
         store.claim("a-1", name, version, ttl=30)
         return "won"
@@ -62,7 +63,7 @@ def _claim_in_process(args: tuple[str, str, int]) -> str:
 
 @pytest.mark.skipif(sys.platform != "linux", reason="uses fork")
 def test_only_one_of_many_processes_wins(tmp_path: Path) -> None:
-    store = FileQueueStore(tmp_path / "queue")
+    store = FileQueueStore(tmp_path / "queue", transitions=TRANSITIONS)
     item = store.enqueue("a-1", "ingest", {})
     ctx = multiprocessing.get_context("fork")
     with ctx.Pool(6) as pool:

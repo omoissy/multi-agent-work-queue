@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from agent_queue import FileQueueStore, Item
-from agent_queue.stages import STAGES
+import pytest
+
+from agent_queue import FileQueueStore, HandoffRejected, Item, QueueError
+from agent_queue.stages import STAGES, TRANSITIONS
 
 
 def _run_stage(store: FileQueueStore, item_id: str, agent: str, nxt: str | None, **kw: Any) -> Item:
@@ -47,3 +50,22 @@ def test_handoff_clears_feedback_and_resets_attempts(store: FileQueueStore) -> N
     store.fail("a-1", claim.token, "w1", "transient", retry_delay=0)
     item = _run_stage(store, "a-1", "w2", "qa")
     assert item.attempts == 0 and item.feedback is None
+
+
+def test_an_empty_transition_map_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(QueueError, match="at least one stage"):
+        FileQueueStore(tmp_path / "queue", transitions={})
+
+
+def test_enqueue_refuses_a_stage_the_map_does_not_name(store: FileQueueStore) -> None:
+    with pytest.raises(QueueError, match="unknown stage 'sumarize'"):
+        store.enqueue("a-1", "sumarize", {})
+    assert store.get("a-1") is None
+
+
+def test_a_misspelled_handoff_is_rejected_and_the_item_stays_put(store: FileQueueStore) -> None:
+    store.enqueue("a-1", "ingest", {})
+    with pytest.raises(HandoffRejected):
+        _run_stage(store, "a-1", "agent-0", "sumarize")
+    assert store.require("a-1").stage == "ingest"
+    assert set(TRANSITIONS) == set(STAGES)

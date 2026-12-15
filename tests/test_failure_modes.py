@@ -21,13 +21,8 @@ from agent_queue import (
     LeaseLostError,
 )
 from agent_queue.runner import AGENT_STAGES, RunConfig, run_pipeline
-from agent_queue.stages import STAGES, TRANSITIONS, StageOutcome, make_summarize, uncovered_stages
+from agent_queue.stages import STAGES, StageOutcome, make_summarize, uncovered_stages
 from conftest import events
-
-
-@pytest.fixture
-def contract_store(tmp_path: Path, clock: FakeClock) -> FileQueueStore:
-    return FileQueueStore(tmp_path / "queue", clock=clock, max_attempts=3, transitions=TRANSITIONS)
 
 
 def _claim(store: FileQueueStore, item_id: str, agent: str, ttl: float = 30) -> Claim:
@@ -92,19 +87,19 @@ def test_endless_loop_qa_and_the_writer_never_agree(store: FileQueueStore) -> No
     assert item.rework_count == 3
 
 
-def test_lost_handoff_to_a_stage_that_does_not_exist(contract_store: FileQueueStore) -> None:
-    contract_store.enqueue("a-1", "ingest", {})
-    claim = _claim(contract_store, "a-1", "agent-1")
+def test_lost_handoff_to_a_stage_that_does_not_exist(store: FileQueueStore) -> None:
+    store.enqueue("a-1", "ingest", {})
+    claim = _claim(store, "a-1", "agent-1")
     with pytest.raises(HandoffRejected):
-        contract_store.complete("a-1", claim.token, "agent-1", {}, "summarise")
-    item = contract_store.get("a-1")
+        store.complete("a-1", claim.token, "agent-1", {}, "summarise")
+    item = store.get("a-1")
     assert item is not None
     # Nothing moved: same stage, still leased to the caller, no artifact written.
     assert (item.stage, item.status, item.claimed_by) == ("ingest", "claimed", "agent-1")
     assert item.artifacts == {}
-    assert events(contract_store, "handoff_rejected")[0]["data"]["to_stage"] == "summarise"
+    assert events(store, "handoff_rejected")[0]["data"]["to_stage"] == "summarise"
     # The holder can still hand off correctly with the same lease.
-    done = contract_store.complete("a-1", claim.token, "agent-1", {}, "summarize")
+    done = store.complete("a-1", claim.token, "agent-1", {}, "summarize")
     assert done.stage == "summarize"
 
 
@@ -113,26 +108,26 @@ def test_lost_handoff_to_a_stage_that_does_not_exist(contract_store: FileQueueSt
     [("summarize", "publish"), ("summarize", None), ("ingest", "qa"), ("publish", "ingest")],
 )
 def test_skipped_verification_work_cannot_bypass_qa(
-    contract_store: FileQueueStore, stage: str, bad_next: str | None
+    store: FileQueueStore, stage: str, bad_next: str | None
 ) -> None:
-    contract_store.enqueue("a-1", stage, {})
-    claim = _claim(contract_store, "a-1", "agent-1")
+    store.enqueue("a-1", stage, {})
+    claim = _claim(store, "a-1", "agent-1")
     with pytest.raises(HandoffRejected):
-        contract_store.complete("a-1", claim.token, "agent-1", {}, bad_next)
-    assert contract_store.require("a-1").status == "claimed"
+        store.complete("a-1", claim.token, "agent-1", {}, bad_next)
+    assert store.require("a-1").status == "claimed"
 
 
 def test_an_agent_that_hands_off_illegally_dead_letters_the_item_once(
-    contract_store: FileQueueStore, clock: FakeClock
+    store: FileQueueStore, clock: FakeClock
 ) -> None:
-    contract_store.enqueue("a-1", "summarize", {})
+    store.enqueue("a-1", "summarize", {})
 
     def skip_qa(item: Item) -> StageOutcome:
         return StageOutcome({"summary": "x"}, "publish")
 
-    agent = Agent("agent-1", contract_store, {"summarize": skip_qa}, ["summarize"], clock=clock)
+    agent = Agent("agent-1", store, {"summarize": skip_qa}, ["summarize"], clock=clock)
     assert agent.step()
-    item = contract_store.get("a-1")
+    item = store.get("a-1")
     assert item is not None and item.status == "dead"
     assert "not allowed" in (item.last_error or "")
     assert not agent.step()  # nothing left to retry
