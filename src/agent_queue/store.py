@@ -37,16 +37,20 @@ class FileQueueStore:
     def __init__(
         self,
         root: Path | str,
+        *,
+        transitions: Mapping[str, Collection[str | None]],
         clock: Clock | None = None,
         max_attempts: int = 3,
         max_rework: int = 2,
-        transitions: Mapping[str, Collection[str | None]] | None = None,
     ) -> None:
         """``transitions`` maps each stage to the next stages it may hand off to (``None``
-        means finish). When it is set, any other handoff raises :class:`HandoffRejected`.
+        means finish). It is required: any other handoff raises :class:`HandoffRejected`,
+        and :meth:`enqueue` refuses a stage the map does not name.
         """
+        if not transitions:
+            raise QueueError("transitions must name at least one stage")
         self.root = Path(root)
-        self.transitions = {stage: frozenset(nxt) for stage, nxt in (transitions or {}).items()}
+        self.transitions = {stage: frozenset(nxt) for stage, nxt in transitions.items()}
         self.clock: Clock = clock or SystemClock()
         self.max_attempts = max_attempts
         self.max_rework = max_rework
@@ -128,6 +132,9 @@ class FileQueueStore:
         self, item_id: str, stage: str, payload: dict[str, Any], actor: str = "runner"
     ) -> Item:
         """Create an item. Idempotent: an existing id is returned unchanged."""
+        if stage not in self.transitions:
+            known = ", ".join(sorted(self.transitions))
+            raise QueueError(f"unknown stage {stage!r}; stages: {known}")
         with self._locked():
             existing = self._read(item_id)
             if existing is not None:
@@ -225,7 +232,7 @@ class FileQueueStore:
                 return item
             self._check_holder(item, token, agent)
             stage = item.stage
-            if self.transitions and next_stage not in self.transitions.get(stage, frozenset()):
+            if next_stage not in self.transitions.get(stage, frozenset()):
                 self._log(agent, "handoff_rejected", item_id, from_stage=stage, to_stage=next_stage)
                 raise HandoffRejected(item_id, stage, next_stage)
             item.artifacts[stage] = result

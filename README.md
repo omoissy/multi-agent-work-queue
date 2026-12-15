@@ -178,11 +178,11 @@ example after a lost acknowledgement) returns the current item and logs
 - **Typed handoffs.** Each stage writes its own artifact (`artifacts["ingest"]`,
   `["summarize"]`, ...) and names the next stage. QA can send an item *back* with feedback;
   a rework limit dead-letters items that never converge.
-- **A transition map for handoffs.** `FileQueueStore(transitions=TRANSITIONS)` only accepts
+- **A transition map for handoffs.** `FileQueueStore` requires `transitions=` and only accepts
   the handoffs the pipeline allows (`summarize -> qa`, `qa -> publish` or back to
   `summarize`). Any other handoff raises `HandoffRejected`, logs `handoff_rejected`, and
-  leaves the item where it was. The runner also refuses an agent pool that leaves a stage
-  unserved.
+  leaves the item where it was. `enqueue` refuses a stage the map does not name. The runner
+  also refuses an agent pool that leaves a stage unserved.
 - **No model judges a model.** Quality checks are deterministic (length bounds, term count,
   every key term must appear in the source abstract).
 - **Injectable clock and RNG.** Tests advance a `FakeClock` instead of sleeping, and backoff

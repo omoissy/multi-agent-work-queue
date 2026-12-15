@@ -32,7 +32,7 @@ def test_agent_backs_off_after_losing_a_claim(
     """A rival grabs the item between the agent's read and its claim: it must sleep, retry."""
     for n in range(2):
         store.enqueue(f"a-{n}", "ingest", {})
-    handlers = {"ingest": lambda item: StageOutcome({"ok": True}, None)}
+    handlers = {"ingest": lambda item: StageOutcome({"ok": True}, "summarize")}
     agent = Agent("loser", store, handlers, ["ingest"], clock=clock, ttl=30)
 
     real_claimable = store.claimable
@@ -52,5 +52,5 @@ def test_agent_backs_off_after_losing_a_claim(
     assert clock.now() > before  # the agent slept (FakeClock advances on sleep)
     conflicts = [r for r in store.audit.read() if r["event"] == "claim_conflict"]
     assert len(conflicts) == 1
-    finished = [i.id for i in store.list_items() if i.status == "done"]
-    assert finished == ["a-1"]  # fell through to the next item
+    advanced = [i.id for i in store.list_items() if i.stage == "summarize"]
+    assert advanced == ["a-1"]  # fell through to the next item
