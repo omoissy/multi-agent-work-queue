@@ -1,4 +1,4 @@
-"""Command line entry point: ``agent-queue demo`` and ``agent-queue verify-log``."""
+"""Command line entry point: ``agent-queue demo``, ``check`` and ``verify-log``."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from agent_queue.audit import verify_file
+from agent_queue.check import check_run, format_checks
 from agent_queue.llm import llm_from_env
 from agent_queue.report import console_summary, markdown_report
 from agent_queue.runner import AGENT_STAGES, RunConfig, run_pipeline
@@ -24,10 +25,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     demo.add_argument("--seed", type=int, default=7, help="seed for backoff jitter")
     demo.add_argument("--no-faults", action="store_true", help="skip the scripted failures")
 
+    check = sub.add_parser("check", help="check a finished run's output against its guarantees")
+    check.add_argument("out", type=Path, nargs="?", default=Path("out"))
+    check.add_argument("--no-faults", action="store_true", help="the run had no scripted faults")
+
     verify = sub.add_parser("verify-log", help="check an audit log's hash chain")
     verify.add_argument("path", type=Path)
 
     args = parser.parse_args(argv)
+
+    if args.command == "check":
+        checks = check_run(args.out, faults=not args.no_faults)
+        print(format_checks(checks))
+        return 0 if all(c.ok for c in checks) else 1
 
     if args.command == "verify-log":
         result = verify_file(args.path)

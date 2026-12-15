@@ -32,8 +32,8 @@ jobs:
         run: make lint PYTHON=python
       - name: Tests
         run: pytest
-      - name: Demo
-        run: make demo
+      - name: Demo and run check
+        run: make check PYTHON=python
       - name: Upload report
         if: matrix.python-version == '3.12'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

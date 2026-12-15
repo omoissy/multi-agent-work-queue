@@ -14,7 +14,7 @@ make install-dev
 ```bash
 make lint     # ruff, mypy --strict, and a ban on noqa / type: ignore
 make test     # pytest
-make demo     # the end-to-end run must still finish with 0 unfinished items
+make check    # demo run, then 6 PASS lines: log, finished, handoffs, output, dead letters, faults
 ```
 
 `make fmt` applies ruff's fixes and formatting.

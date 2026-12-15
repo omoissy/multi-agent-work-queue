@@ -1,11 +1,15 @@
 PYTHON ?= python3
 export PYTHONPATH := src
 
-.PHONY: demo test lint typecheck no-suppressions fmt verify-log install-dev
+.PHONY: demo check test lint typecheck no-suppressions fmt verify-log install-dev
 
 ## One command, no dependencies: run 4 agents over the bundled sample data.
 demo:
 	$(PYTHON) -m agent_queue demo --out out
+
+## Proof a change works end to end: run the demo, then check what it left on disk.
+check: demo
+	$(PYTHON) -m agent_queue check out
 
 test:
 	$(PYTHON) -m pytest

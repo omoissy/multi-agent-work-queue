@@ -74,7 +74,8 @@ Other commands:
 
 ```bash
 make install-dev    # pytest + ruff
-make test           # 82 tests
+make test           # pytest
+make check          # demo run, then check its output against the queue's guarantees
 make lint           # ruff, mypy --strict, no-suppression check
 make verify-log     # re-verify out/queue/audit.jsonl
 python -m agent_queue demo --agents 2 --ttl 1.0 --no-faults
@@ -249,7 +250,7 @@ acknowledgement. Add your own to check a new handler survives them.
 
 ## Tests
 
-`make test` runs 82 tests, including:
+`make test` includes:
 
 | Behaviour | Test file |
 | --- | --- |
