@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from agent_queue import FileQueueStore
+from typing import Any
+
+from agent_queue import FileQueueStore, Item
 from agent_queue.stages import STAGES
 
 
-def _run_stage(store: FileQueueStore, item_id: str, agent: str, nxt: str | None, **kw):
-    item = store.get(item_id)
-    assert item is not None
+def _run_stage(store: FileQueueStore, item_id: str, agent: str, nxt: str | None, **kw: Any) -> Item:
+    item = store.require(item_id)
     claim = store.claim(item_id, agent, item.version, ttl=30)
     return store.complete(item_id, claim.token, agent, {"by": agent}, nxt, **kw)
 

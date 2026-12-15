@@ -77,7 +77,8 @@ class FileQueueStore:
         except FileNotFoundError:
             return None
 
-    def _require(self, item_id: str) -> Item:
+    def require(self, item_id: str) -> Item:
+        """Like :meth:`get`, but raises :class:`QueueError` when the item does not exist."""
         item = self._read(item_id)
         if item is None:
             raise QueueError(f"unknown item {item_id!r}")
@@ -144,7 +145,7 @@ class FileQueueStore:
         """
         with self._locked():
             now = self.clock.now()
-            item = self._require(item_id)
+            item = self.require(item_id)
             if item.version != expected_version:
                 self._log(
                     agent,
@@ -193,7 +194,7 @@ class FileQueueStore:
     def renew(self, item_id: str, token: str, agent: str, ttl: float) -> Item:
         """Extend a lease the caller still holds (a heartbeat for long-running work)."""
         with self._locked():
-            item = self._require(item_id)
+            item = self.require(item_id)
             self._check_holder(item, token, agent)
             item.lease_expires_at = self.clock.now() + ttl
             self._write(item)
@@ -218,7 +219,7 @@ class FileQueueStore:
         been superseded raises :class:`LeaseLostError`.
         """
         with self._locked():
-            item = self._require(item_id)
+            item = self.require(item_id)
             if token in item.completed_tokens:
                 self._log(agent, "complete_duplicate", item_id, stage=item.stage)
                 return item
@@ -275,7 +276,7 @@ class FileQueueStore:
     ) -> Item:
         """Report a failed attempt: schedule a retry, or dead-letter when out of attempts."""
         with self._locked():
-            item = self._require(item_id)
+            item = self.require(item_id)
             self._check_holder(item, token, agent)
             item.last_error = error
             stage = item.stage

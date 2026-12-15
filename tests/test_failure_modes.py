@@ -12,10 +12,12 @@ import pytest
 
 from agent_queue import (
     Agent,
+    Claim,
     ConflictError,
     FakeClock,
     FileQueueStore,
     HandoffRejected,
+    Item,
     LeaseLostError,
 )
 from agent_queue.runner import AGENT_STAGES, RunConfig, run_pipeline
@@ -28,9 +30,8 @@ def contract_store(tmp_path: Path, clock: FakeClock) -> FileQueueStore:
     return FileQueueStore(tmp_path / "queue", clock=clock, max_attempts=3, transitions=TRANSITIONS)
 
 
-def _claim(store: FileQueueStore, item_id: str, agent: str, ttl: float = 30):
-    item = store.get(item_id)
-    assert item is not None
+def _claim(store: FileQueueStore, item_id: str, agent: str, ttl: float = 30) -> Claim:
+    item = store.require(item_id)
     return store.claim(item_id, agent, item.version, ttl=ttl)
 
 
@@ -64,7 +65,7 @@ def test_stale_overwrite_a_slow_agent_finishes_after_takeover(
     store.complete("a-1", fast.token, "fast", {"by": "fast"}, "summarize")
     with pytest.raises(LeaseLostError):
         store.complete("a-1", slow.token, "slow", {"by": "slow"}, "summarize")
-    assert store.get("a-1").artifacts["ingest"] == {"by": "fast"}  # type: ignore[union-attr]
+    assert store.require("a-1").artifacts["ingest"] == {"by": "fast"}
 
 
 def test_step_repetition_a_retry_after_a_lost_acknowledgement(store: FileQueueStore) -> None:
@@ -118,7 +119,7 @@ def test_skipped_verification_work_cannot_bypass_qa(
     claim = _claim(contract_store, "a-1", "agent-1")
     with pytest.raises(HandoffRejected):
         contract_store.complete("a-1", claim.token, "agent-1", {}, bad_next)
-    assert contract_store.get("a-1").status == "claimed"  # type: ignore[union-attr]
+    assert contract_store.require("a-1").status == "claimed"
 
 
 def test_an_agent_that_hands_off_illegally_dead_letters_the_item_once(
@@ -126,7 +127,7 @@ def test_an_agent_that_hands_off_illegally_dead_letters_the_item_once(
 ) -> None:
     contract_store.enqueue("a-1", "summarize", {})
 
-    def skip_qa(item):
+    def skip_qa(item: Item) -> StageOutcome:
         return StageOutcome({"summary": "x"}, "publish")
 
     agent = Agent("agent-1", contract_store, {"summarize": skip_qa}, ["summarize"], clock=clock)
@@ -144,7 +145,9 @@ def test_deadlock_no_agent_serves_a_stage() -> None:
         assert uncovered_stages(AGENT_STAGES[:n]) == []
 
 
-def test_runner_refuses_a_pool_that_cannot_finish(tmp_path: Path, monkeypatch) -> None:
+def test_runner_refuses_a_pool_that_cannot_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from agent_queue import runner
 
     monkeypatch.setattr(runner, "AGENT_STAGES", (("only-ingest", ("ingest",)),))
@@ -162,7 +165,7 @@ def test_poison_item_keeps_killing_agents(store: FileQueueStore, clock: FakeCloc
     with pytest.raises(ConflictError) as err:
         store.claim("a-1", "agent-4", item.version, ttl=1)
     assert err.value.reason == "dead_lettered"
-    assert store.get("a-1").status == "dead"  # type: ignore[union-attr]
+    assert store.require("a-1").status == "dead"
 
 
 def test_lost_context_qa_feedback_reaches_the_next_writer(store: FileQueueStore) -> None:

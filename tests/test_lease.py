@@ -31,7 +31,7 @@ def test_expired_lease_is_reclaimed_and_old_holder_is_fenced_off(
     # The first agent wakes up late and tries to finish: rejected.
     with pytest.raises(LeaseLostError):
         store.complete("a-1", first.token, "agent-1", {"late": True}, "summarize")
-    assert store.get("a-1").stage == "ingest"  # type: ignore[union-attr]
+    assert store.require("a-1").stage == "ingest"
 
     done = store.complete("a-1", second.token, "agent-2", {"ok": True}, "summarize")
     assert done.stage == "summarize"
@@ -65,4 +65,4 @@ def test_item_is_dead_lettered_after_repeated_lease_expiry(
     with pytest.raises(ConflictError) as err:
         store.claim("a-1", "agent-x", candidate.version, ttl=1)
     assert err.value.reason == "dead_lettered"
-    assert store.get("a-1").status == "dead"  # type: ignore[union-attr]
+    assert store.require("a-1").status == "dead"

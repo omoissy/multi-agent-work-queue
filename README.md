@@ -75,7 +75,7 @@ Other commands:
 ```bash
 make install-dev    # pytest + ruff
 make test           # 82 tests
-make lint           # ruff check + format check
+make lint           # ruff, mypy --strict, no-suppression check
 make verify-log     # re-verify out/queue/audit.jsonl
 python -m agent_queue demo --agents 2 --ttl 1.0 --no-faults
 ```

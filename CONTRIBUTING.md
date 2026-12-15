@@ -12,7 +12,7 @@ make install-dev
 ## Before you open a pull request
 
 ```bash
-make lint     # ruff check and ruff format --check
+make lint     # ruff, mypy --strict, and a ban on noqa / type: ignore
 make test     # pytest
 make demo     # the end-to-end run must still finish with 0 unfinished items
 ```
@@ -22,7 +22,6 @@ make demo     # the end-to-end run must still finish with 0 unfinished items
 ## Guidelines
 
 - Keep the runtime dependency-free (standard library only). Dev tools are fine.
-- Type-hint public functions.
 - Coordination behaviour needs a test. Use `FakeClock` instead of `time.sleep`, and a
   barrier for races, so the test is deterministic.
 - Any number in the README or a report must come from a real run; do not hand-write metrics.

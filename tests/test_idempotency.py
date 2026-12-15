@@ -28,7 +28,7 @@ def test_duplicate_is_still_recognised_after_the_item_moved_on(store: FileQueueS
     c2 = store.claim("a-1", "agent-2", current.version, ttl=30)
     # agent-1 retries its old acknowledgement while agent-2 holds the next stage's lease.
     store.complete("a-1", c1.token, "agent-1", {}, "summarize")
-    assert store.get("a-1").lease_token == c2.token  # type: ignore[union-attr]
+    assert store.require("a-1").lease_token == c2.token
 
 
 def test_enqueue_is_idempotent(store: FileQueueStore) -> None:
@@ -54,7 +54,7 @@ def test_failed_attempt_backs_off_then_dead_letters(
             with pytest.raises(ConflictError):
                 store.claim("a-1", "agent-2", item.version, ttl=30)
             clock.advance(5)
-    assert store.get("a-1").status == "dead"  # type: ignore[union-attr]
+    assert store.require("a-1").status == "dead"
     assert len(events(store, "retry_scheduled")) == store.max_attempts - 1
 
 
