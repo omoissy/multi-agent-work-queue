@@ -9,7 +9,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -156,7 +155,3 @@ def build_handlers(llm: LLM, out_dir: Path) -> dict[str, Handler]:
         "qa": qa,
         "publish": make_publish(out_dir),
     }
-
-
-def slug(text: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")

@@ -6,7 +6,6 @@ import json
 import random
 import shutil
 import threading
-import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,6 +13,7 @@ from typing import Any
 
 from agent_queue.agent import Agent
 from agent_queue.backoff import Backoff
+from agent_queue.clock import SystemClock
 from agent_queue.faults import FaultPlan, demo_plan
 from agent_queue.llm import LLM, MockLLM
 from agent_queue.models import DEAD, DONE
@@ -83,16 +83,17 @@ def run_pipeline(cfg: RunConfig) -> dict[str, Any]:
         for name, stages in AGENT_STAGES[: cfg.agents]
     ]
     threads = [threading.Thread(target=a.run, args=(stop,), name=a.name) for a in agents]
-    started = time.perf_counter()
+    clock = SystemClock()
+    started = clock.now()
     for thread in threads:
         thread.start()
     deadline = started + cfg.timeout
-    while not store.all_terminal() and time.perf_counter() < deadline:
-        time.sleep(0.02)
+    while not store.all_terminal() and clock.now() < deadline:
+        clock.sleep(0.02)
     stop.set()
     for thread in threads:
         thread.join()  # lets a stalled agent finish its (rejected) completion attempt
-    elapsed = time.perf_counter() - started
+    elapsed = clock.now() - started
     return summarize_run(store, [a.name for a in agents], elapsed, cfg)
 
 
