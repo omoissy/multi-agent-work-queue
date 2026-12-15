@@ -118,8 +118,11 @@ class OpenAICompatibleLLM:
                 "Authorization": f"Bearer {self.api_key}",
             },
         )
-        with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
-            return json.load(response)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.load(response)
+        if not isinstance(payload, dict):
+            raise ValueError("LLM server returned a non-object JSON body")
+        return payload
 
     def complete(self, system: str, prompt: str) -> str:
         payload = self._post(

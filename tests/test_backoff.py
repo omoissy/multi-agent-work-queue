@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 
-from agent_queue import FileQueueStore
+import pytest
+
+from agent_queue import FakeClock, FileQueueStore, Item
 from agent_queue.agent import Agent
 from agent_queue.backoff import Backoff
 from agent_queue.stages import StageOutcome
@@ -23,7 +26,9 @@ def test_same_seed_gives_same_delays() -> None:
     assert len(set(a)) == 1
 
 
-def test_agent_backs_off_after_losing_a_claim(store: FileQueueStore, clock) -> None:
+def test_agent_backs_off_after_losing_a_claim(
+    store: FileQueueStore, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A rival grabs the item between the agent's read and its claim: it must sleep, retry."""
     for n in range(2):
         store.enqueue(f"a-{n}", "ingest", {})
@@ -33,7 +38,7 @@ def test_agent_backs_off_after_losing_a_claim(store: FileQueueStore, clock) -> N
     real_claimable = store.claimable
     state = {"first": True}
 
-    def racy(stages):
+    def racy(stages: Sequence[str]) -> list[Item]:
         snapshot = real_claimable(stages)
         if state["first"] and snapshot:
             state["first"] = False
@@ -41,7 +46,7 @@ def test_agent_backs_off_after_losing_a_claim(store: FileQueueStore, clock) -> N
             store.claim(head.id, "rival", head.version, ttl=30)  # rival wins the race
         return snapshot
 
-    store.claimable = racy  # type: ignore[method-assign]
+    monkeypatch.setattr(store, "claimable", racy)
     before = clock.now()
     assert agent.step() is True
     assert clock.now() > before  # the agent slept (FakeClock advances on sleep)

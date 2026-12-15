@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,18 +19,18 @@ def run_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="module")
-def run(run_dir: Path) -> dict:
+def run(run_dir: Path) -> dict[str, Any]:
     return run_pipeline(RunConfig(out_dir=run_dir, ttl=0.4, work_delay=0.01))
 
 
-def test_every_good_record_is_published_and_the_bad_one_dead_lettered(run: dict) -> None:
+def test_every_good_record_is_published_and_the_bad_one_dead_lettered(run: dict[str, Any]) -> None:
     sample = load_sample()
     assert run["items"] == len(sample) == 13
     assert (run["done"], run["dead"], run["unfinished"]) == (12, 1, 0)
     assert [d["id"] for d in run["dead_letters"]] == ["p-013"]
 
 
-def test_scripted_failures_were_recovered_and_audited(run: dict) -> None:
+def test_scripted_failures_were_recovered_and_audited(run: dict[str, Any]) -> None:
     ev = run["events"]
     assert ev["agent_crash"] == 1
     assert ev["lease_expired_reclaim"] == 2  # the crashed agent's item and the stalled one
@@ -39,7 +40,7 @@ def test_scripted_failures_were_recovered_and_audited(run: dict) -> None:
     assert run["log_ok"]
 
 
-def test_no_item_was_completed_twice_per_stage(run: dict) -> None:
+def test_no_item_was_completed_twice_per_stage(run: dict[str, Any]) -> None:
     for row in run["item_rows"]:
         if row["status"] == "done":
             outcomes = [
@@ -49,19 +50,21 @@ def test_no_item_was_completed_twice_per_stage(run: dict) -> None:
             assert outcomes.count("ingest") == 1
 
 
-def test_more_than_one_agent_did_real_work(run: dict) -> None:
+def test_more_than_one_agent_did_real_work(run: dict[str, Any]) -> None:
     busy = [a for a, c in run["per_agent"].items() if c.get("claim", 0) > 0]
     assert len(busy) >= 3
 
 
-def test_published_files_exist_once_per_done_item(run: dict, run_dir: Path) -> None:
+def test_published_files_exist_once_per_done_item(run: dict[str, Any], run_dir: Path) -> None:
     files = sorted(p.stem for p in (run_dir / "papers").glob("*.md"))
     done = sorted(r["id"] for r in run["item_rows"] if r["status"] == "done")
     assert files == done and len(files) == 12
     assert not list((run_dir / "papers").glob("*.tmp"))
 
 
-def test_cli_demo_writes_report_and_verifies_log(tmp_path: Path, capsys, monkeypatch) -> None:
+def test_cli_demo_writes_report_and_verifies_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("AGENT_QUEUE_LLM", raising=False)
     out = tmp_path / "out"
     code = main(["demo", "--out", str(out), "--ttl", "0.4", "--work-delay", "0.005"])
@@ -124,9 +127,9 @@ def test_llm_selection_from_environment() -> None:
 
 
 def test_openai_adapter_builds_a_chat_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: dict = {}
+    seen: dict[str, Any] = {}
 
-    def fake_post(self: OpenAICompatibleLLM, body: dict) -> dict:
+    def fake_post(self: OpenAICompatibleLLM, body: dict[str, Any]) -> dict[str, Any]:
         seen.update(body)
         return {"choices": [{"message": {"content": "hello"}}]}
 
