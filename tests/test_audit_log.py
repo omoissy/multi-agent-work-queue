@@ -80,3 +80,16 @@ def test_garbage_line_is_reported(store: FileQueueStore) -> None:
         fh.write("not json\n")
     result = verify_file(path)
     assert not result.ok and result.bad_index == 12
+
+
+def test_a_torn_final_record_is_dropped_and_logged(tmp_path: Path) -> None:
+    """A crash mid-write leaves a partial last line; the next append recovers and says so."""
+    log = AuditLog(tmp_path / "audit.jsonl")
+    log.append(1.0, "a", "one", None, {})
+    partial = '{"seq":1,"actor":"a","ev'
+    with log.path.open("a", encoding="utf-8") as fh:
+        fh.write(partial)
+    log.append(2.0, "a", "two", None, {})
+    assert log.verify().ok
+    events = [(r["event"], r["data"]) for r in log.read()]
+    assert events == [("one", {}), ("torn_tail_dropped", {"bytes": len(partial)}), ("two", {})]

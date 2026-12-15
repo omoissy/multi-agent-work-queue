@@ -4,6 +4,10 @@ Every record stores the SHA-256 of the previous record, so editing, deleting or 
 a record anywhere but the tail breaks the chain from that point on. The chain is
 tamper-*evident*, not tamper-proof: truncating the tail cannot be detected unless the head
 hash was recorded somewhere else (the demo report prints it for that reason).
+
+A crash in the middle of a write can leave a final record with no newline. The next
+``append`` cuts that partial record off and logs a ``torn_tail_dropped`` record with the
+number of bytes dropped, so the log keeps working and the loss stays visible.
 """
 
 from __future__ import annotations
@@ -55,6 +59,35 @@ class AuditLog:
                 window *= 2
 
     def append(
+        self,
+        ts: float,
+        actor: str,
+        event: str,
+        item_id: str | None,
+        data: dict[str, Any],
+    ) -> dict[str, Any]:
+        dropped = self._drop_torn_tail()
+        if dropped:
+            self._append(ts, "audit", "torn_tail_dropped", None, {"bytes": dropped})
+        return self._append(ts, actor, event, item_id, data)
+
+    def _drop_torn_tail(self) -> int:
+        """Cut a final record that has no newline; return how many bytes were cut."""
+        if not self.path.exists():
+            return 0
+        size = self.path.stat().st_size
+        if size == 0:
+            return 0
+        with self.path.open("rb+") as fh:
+            fh.seek(size - 1)
+            if fh.read(1) == b"\n":
+                return 0
+            fh.seek(0)
+            keep = fh.read().rfind(b"\n") + 1
+            fh.truncate(keep)
+        return size - keep
+
+    def _append(
         self,
         ts: float,
         actor: str,

@@ -258,7 +258,8 @@ acknowledgement. Add your own to check a new handler survives them.
 | Lease expiry, reclaim, fencing out the old holder, renew, poison items | `test_lease.py` |
 | Handoff through all stages, QA rework with a limit | `test_handoff.py` |
 | Idempotent completion and retry, backoff windows, dead-lettering | `test_idempotency.py` |
-| Hash chain: edits, mid-log deletions and reordering fail verification; tail truncation still verifies and shows only as a changed head hash; long records | `test_audit_log.py` |
+| Hash chain: edits, mid-log deletions and reordering fail verification; tail truncation still verifies and shows only as a changed head hash; long records; a torn final record is dropped and logged | `test_audit_log.py` |
+| Random sequences of claims, handoffs, rework, failures, lease expiry, repeated completions and torn writes keep the chain intact and every finished item's path legal (Hypothesis) | `test_store_properties.py` |
 | End to end with 4 threads and scripted failures; CLI; LLM adapters | `test_pipeline.py` |
 | Backoff bounds and an agent backing off after a lost race | `test_backoff.py` |
 | Item ids are matched in full; the LLM base URL must be https unless it is local | `test_validation.py` |
