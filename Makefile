@@ -1,14 +1,23 @@
 PYTHON ?= python3
 export PYTHONPATH := src
 
-.PHONY: demo check test lint typecheck no-suppressions one-clock fmt verify-log install-dev
+.PHONY: demo lab verify-replay check test lint typecheck no-suppressions one-clock fmt verify-log install-dev
 
-## One command, no dependencies: run 4 agents over the bundled sample data.
+## One command, no dependencies: run the 240-run seeded fault lab + sample 4-agent pipeline.
 demo:
+	$(PYTHON) -m agent_queue lab run --seeds 20 --out out/lab --json-out docs/data/lab_results.json
 	$(PYTHON) -m agent_queue demo --out out
 
-## Proof a change works end to end: run the demo, then check what it left on disk.
-check: demo
+## Run only the seeded crash-and-replay fault-injection lab and regenerate dashboard data.
+lab:
+	$(PYTHON) -m agent_queue lab run --seeds 20 --out out/lab --json-out docs/data/lab_results.json
+
+## Verify bit-for-bit deterministic replay across all adapters and fault scenarios.
+verify-replay:
+	$(PYTHON) -m agent_queue lab replay --verify-all
+
+## Proof a change works end to end: run the demo + fault lab, then check outputs.
+check: demo verify-replay
 	$(PYTHON) -m agent_queue check out
 
 test:

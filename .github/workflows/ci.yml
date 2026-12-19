@@ -33,7 +33,7 @@ jobs:
         run: make lint PYTHON=python
       - name: Tests
         run: pytest
-      - name: Demo and run check
+      - name: Demo, fault lab, deterministic replay, and run check
         run: make check PYTHON=python
       - name: Upload report
         if: matrix.python-version == '3.12'

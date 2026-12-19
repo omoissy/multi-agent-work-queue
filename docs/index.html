@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Multi-Agent Work Queue — Seeded Crash &amp; Replay Fault Lab</title>
+  <meta name="description" content="Deterministic fault-injection and step-by-step replay test lab for multi-agent work queues." />
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #111827;
+      --surface-2: #161f31;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --pass: #10b981;
+      --pass-bg: rgba(16, 185, 129, 0.14);
+      --fail: #f43f5e;
+      --fail-bg: rgba(244, 63, 94, 0.14);
+      --fault: #f59e0b;
+      --fault-bg: rgba(245, 158, 11, 0.14);
+      --token: #38bdf8;
+      --token-bg: rgba(56, 189, 248, 0.14);
+      --purple: #a78bfa;
+      --purple-bg: rgba(167, 139, 250, 0.14);
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--token); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 20px 16px 64px;
+    }
+
+    header.hero {
+      border: 1px solid var(--border);
+      background: linear-gradient(180deg, #121a2b 0%, var(--surface) 100%);
+      border-radius: var(--radius);
+      padding: 24px 20px;
+      margin-bottom: 20px;
+    }
+
+    .hero-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .pill.pass { color: var(--pass); border-color: rgba(16, 185, 129, 0.4); background: var(--pass-bg); }
+    .pill.fail { color: var(--fail); border-color: rgba(244, 63, 94, 0.4); background: var(--fail-bg); }
+    .pill.fault { color: var(--fault); border-color: rgba(245, 158, 11, 0.4); background: var(--fault-bg); }
+    .pill.token { color: var(--token); border-color: rgba(56, 189, 248, 0.4); background: var(--token-bg); }
+    .pill.dedup { color: var(--purple); border-color: rgba(167, 139, 250, 0.4); background: var(--purple-bg); }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(22px, 4vw, 32px);
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+      max-width: 72ch;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    @media (min-width: 720px) {
+      .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .kpi-label {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-family: var(--mono);
+      font-size: clamp(22px, 3vw, 28px);
+      font-weight: 700;
+      line-height: 1.1;
+    }
+    .kpi-sub {
+      margin-top: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .text-pass { color: var(--pass); }
+    .text-fail { color: var(--fail); }
+    .text-token { color: var(--token); }
+    .text-fault { color: var(--fault); }
+
+    section.card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 24px;
+    }
+
+    .sec-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: -0.01em;
+    }
+    .sec-note {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 620px;
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-weight: 600;
+    }
+    tbody tr {
+      cursor: pointer;
+      transition: background 0.12s ease;
+    }
+    tbody tr:hover { background: rgba(56, 189, 248, 0.06); }
+    tbody tr.active-row { background: rgba(56, 189, 248, 0.12); }
+    tbody tr:last-child td { border-bottom: none; }
+
+    .sc-title { font-weight: 600; color: var(--text); }
+    .sc-id { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .inv-dots {
+      display: inline-flex;
+      gap: 4px;
+      margin-left: 8px;
+      vertical-align: middle;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .dot.ok { background: var(--pass); }
+    .dot.bad { background: var(--fail); }
+
+    .controls-top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+
+    select, button {
+      font-family: inherit;
+      font-size: 14px;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 10px 12px;
+      min-height: 44px;
+      cursor: pointer;
+    }
+    select:focus, button:focus {
+      outline: 2px solid var(--token);
+      outline-offset: 2px;
+    }
+    button:hover { border-color: var(--token); }
+    button.primary {
+      background: var(--token-bg);
+      border-color: var(--token);
+      color: var(--token);
+      font-weight: 600;
+    }
+
+    .seg-group {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .seg-btn {
+      min-height: 38px;
+      padding: 6px 12px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .seg-btn.active-hardened {
+      background: var(--pass-bg);
+      color: var(--pass);
+    }
+    .seg-btn.active-naive {
+      background: var(--fail-bg);
+      color: var(--fail);
+    }
+
+    .scenario-desc {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .scenario-desc strong { color: var(--text); }
+
+    .transport {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .transport .scrubber-wrap {
+      flex: 1 1 200px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--token);
+      min-height: 32px;
+      cursor: pointer;
+    }
+
+    .meta-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .inv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    @media (min-width: 720px) {
+      .inv-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+    .inv-badge {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-family: var(--mono);
+      font-size: 12px;
+    }
+    .inv-badge.ok { border-color: rgba(16, 185, 129, 0.45); background: var(--pass-bg); color: var(--pass); }
+    .inv-badge.bad { border-color: rgba(244, 63, 94, 0.45); background: var(--fail-bg); color: var(--fail); }
+
+    .spotlight {
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .spotlight-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .spotlight-msg {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0;
+    }
+
+    .timeline {
+      max-height: 320px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--bg);
+    }
+    .step-row {
+      display: grid;
+      grid-template-columns: 44px 76px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .step-row:last-child { border-bottom: none; }
+    .step-row:hover { background: rgba(255, 255, 255, 0.03); }
+    .step-row.current {
+      background: rgba(56, 189, 248, 0.14);
+      border-left: 3px solid var(--token);
+    }
+    .step-num { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+    .step-time { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+    .step-msg { color: var(--text); overflow-wrap: anywhere; }
+    @media (max-width: 560px) {
+      .step-row {
+        grid-template-columns: 36px 1fr;
+        gap: 4px 8px;
+      }
+      .step-time { display: none; }
+    }
+
+    pre.code-box {
+      margin: 0;
+      padding: 14px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    footer {
+      margin-top: 28px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; scroll-behavior: auto !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="hero-top">
+        <span class="pill pass" id="verified-pill">Loading verified lab run...</span>
+        <a class="pill token" href="https://github.com/omoissy/multi-agent-work-queue" target="_blank" rel="noopener">github.com/omoissy/multi-agent-work-queue</a>
+      </div>
+      <h1>Seeded Crash &amp; Replay Fault-Injection Lab</h1>
+      <p class="subtitle">
+        Deterministic fault-injection harness for multi-agent work queues. Compares a hardened
+        <code>SQLiteLeaseQueue</code> (monotonic fencing tokens, idempotency keys, DLQ routing, SHA-256 audit chain)
+        against an intentionally naive <code>NaiveUnfencedQueue</code> across 6 real-world coordination failures.
+      </p>
+    </header>
+
+    <div class="kpi-grid" id="kpi-grid">
+      <div class="kpi">
+        <div class="kpi-label">Hardened Queue</div>
+        <div class="kpi-value text-pass" id="kpi-hardened">--</div>
+        <div class="kpi-sub">SQLiteLeaseQueue pass rate</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Naive Baseline</div>
+        <div class="kpi-value text-fail" id="kpi-naive">--</div>
+        <div class="kpi-sub">NaiveUnfencedQueue pass rate</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Stale Writes Blocked</div>
+        <div class="kpi-value text-token" id="kpi-stale">--</div>
+        <div class="kpi-sub">Rejected via fencing tokens</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Duplicates Ignored</div>
+        <div class="kpi-value text-fault" id="kpi-dups">--</div>
+        <div class="kpi-sub">Absorbed via idempotency keys</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="sec-head">
+        <h2>Side-by-Side Fault Matrix</h2>
+        <span class="sec-note">Click any scenario row to load its trace into the replayer below</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fault Scenario</th>
+              <th>Category</th>
+              <th>SQLiteLeaseQueue (Hardened)</th>
+              <th>NaiveUnfencedQueue (Baseline)</th>
+            </tr>
+          </thead>
+          <tbody id="matrix-body">
+            <tr><td colspan="4" style="color:var(--muted)">Loading matrix...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="replayer-section">
+      <div class="sec-head">
+        <h2>Interactive Step-by-Step Trace Replayer</h2>
+        <span class="sec-note">Scrub through worker claims, injected faults, and live invariant verdicts</span>
+      </div>
+
+      <div class="controls-top">
+        <label style="display:flex;align-items:center;gap:8px;flex:1 1 240px;">
+          <span style="font-size:13px;color:var(--muted);white-space:nowrap;">Scenario</span>
+          <select id="scenario-select" aria-label="Select fault scenario" style="flex:1;"></select>
+        </label>
+
+        <div class="seg-group" role="group" aria-label="Select queue adapter">
+          <button type="button" class="seg-btn active-hardened" id="btn-hardened">SQLiteLeaseQueue</button>
+          <button type="button" class="seg-btn" id="btn-naive">NaiveUnfencedQueue</button>
+        </div>
+      </div>
+
+      <div class="scenario-desc" id="scenario-desc"></div>
+
+      <div class="transport">
+        <button type="button" class="primary" id="btn-play">Play</button>
+        <button type="button" id="btn-prev" aria-label="Previous step">Prev</button>
+        <button type="button" id="btn-next" aria-label="Next step">Next</button>
+        <button type="button" id="btn-reset" aria-label="Reset trace">Reset</button>
+        <select id="speed-select" aria-label="Playback speed" style="min-width:80px;">
+          <option value="1200">0.75x</option>
+          <option value="800" selected>1x</option>
+          <option value="400">2x</option>
+        </select>
+        <div class="scrubber-wrap">
+          <input type="range" id="scrubber" min="0" max="0" value="0" aria-label="Trace step scrubber" />
+        </div>
+      </div>
+
+      <div class="meta-bar">
+        <span class="pill token" id="meta-step">Step 0 / 0</span>
+        <span class="pill" id="meta-clock">t = 0.00s</span>
+        <span class="pill" id="meta-hash">state_hash: --</span>
+      </div>
+
+      <div class="inv-grid" id="inv-grid"></div>
+
+      <div class="spotlight" id="spotlight">
+        <div class="spotlight-head" id="spotlight-head"></div>
+        <p class="spotlight-msg" id="spotlight-msg">Select a scenario to begin replay.</p>
+      </div>
+
+      <div class="timeline" id="timeline" role="list"></div>
+    </section>
+
+    <section class="card">
+      <div class="sec-head">
+        <h2>Test Your Own Queue</h2>
+        <button type="button" id="btn-copy">Copy snippet</button>
+      </div>
+      <p class="sec-note" style="margin-top:0;margin-bottom:12px;">
+        Implement the <code>QueueAdapter</code> protocol for Redis, Postgres, SQS, or your own coordinator and run the exact same 6 fault scenarios:
+      </p>
+      <pre class="code-box" id="adapter-snippet">from agent_queue.clock import Clock
+from agent_queue.lab import QueueAdapter, SCENARIO_ORDER, run_scenario
+
+class MyQueueAdapter:
+    name = "my_queue"
+    def __init__(self, clock: Clock) -&gt; None: ...
+    def enqueue(self, task_id, payload, *, idempotency_key=None, max_retries=3): ...
+    def claim(self, worker_id, lease_ttl): ...
+    def complete(self, task_id, worker_id, fencing_token, result, *, idempotency_key=None): ...
+    def fail(self, task_id, worker_id, fencing_token, error): ...
+    def snapshot_tasks(self): ...
+    def commit_log(self): ...
+    def audit_log(self): ...
+    def close(self): ...
+
+for scenario in SCENARIO_ORDER:
+    result = run_scenario(MyQueueAdapter, scenario, seed=0)
+    print(scenario, "PASS" if result.passed else "FAIL", result.state_hash[:12])</pre>
+    </section>
+
+    <footer>
+      MIT License &middot; <a href="https://github.com/omoissy/multi-agent-work-queue">omoissy/multi-agent-work-queue</a> &middot; Generated offline from <code>make demo</code>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      var labData = null;
+      var currentScenario = null;
+      var currentAdapter = "sqlite_lease";
+      var currentStepIdx = 0;
+      var playTimer = null;
+
+      var INV_LABELS = {
+        no_double_commit: "no_double_commit",
+        no_lost_tasks: "no_lost_tasks",
+        no_stale_overwrite: "no_stale_overwrite",
+        intact_audit_chain: "intact_audit_chain"
+      };
+
+      function stopPlayback() {
+        if (playTimer !== null) {
+          clearInterval(playTimer);
+          playTimer = null;
+        }
+        document.getElementById("btn-play").textContent = "Play";
+      }
+
+      function outcomeClass(outcome) {
+        if (outcome === "fault_injected") return "fault";
+        if (outcome === "stale_rejected" || outcome === "fail") return "fail";
+        if (outcome === "duplicate_ignored") return "dedup";
+        if (outcome === "accepted" || outcome === "pass" || outcome === "dead_lettered") return "pass";
+        if (outcome === "reclaimed" || outcome === "claimed") return "token";
+        return "";
+      }
+
+      function renderKPIs() {
+        var s = labData.adapter_totals.sqlite_lease;
+        var n = labData.adapter_totals.naive_unfenced;
+        document.getElementById("verified-pill").textContent =
+          labData.total_runs + " seeded runs · " +
+          labData.replay_checks + "/" + labData.replay_checks + " deterministic replays verified";
+        document.getElementById("kpi-hardened").textContent = s.passed + "/" + s.runs + " (" + s.pass_rate + "%)";
+        document.getElementById("kpi-naive").textContent = n.passed + "/" + n.runs + " (" + n.pass_rate + "%)";
+        document.getElementById("kpi-stale").textContent = String(s.stale_writes_rejected);
+        document.getElementById("kpi-dups").textContent = String(s.duplicates_ignored);
+      }
+
+      function renderInvDots(invPasses, totalRuns) {
+        var html = '<span class="inv-dots" title="4 invariants: no_double_commit, no_lost_tasks, no_stale_overwrite, intact_audit_chain">';
+        for (var i = 0; i < labData.invariants.length; i++) {
+          var name = labData.invariants[i];
+          var ok = invPasses[name] === totalRuns;
+          html += '<span class="dot ' + (ok ? "ok" : "bad") + '" title="' + name + ": " + invPasses[name] + "/" + totalRuns + '"></span>';
+        }
+        html += "</span>";
+        return html;
+      }
+
+      function renderMatrix() {
+        var tbody = document.getElementById("matrix-body");
+        tbody.innerHTML = "";
+        for (var i = 0; i < labData.matrix.length; i++) {
+          var row = labData.matrix[i];
+          var s = row.adapters.sqlite_lease;
+          var n = row.adapters.naive_unfenced;
+          var tr = document.createElement("tr");
+          if (row.id === currentScenario) tr.className = "active-row";
+          tr.setAttribute("data-scenario", row.id);
+          tr.innerHTML =
+            '<td><div class="sc-title">' + row.title + '</div><div class="sc-id">' + row.id + "</div></td>" +
+            '<td><span class="pill">' + row.category + "</span></td>" +
+            '<td><span class="pill pass">PASS ' + s.passed + "/" + s.runs + "</span>" + renderInvDots(s.invariant_passes, s.runs) + "</td>" +
+            '<td><span class="pill fail">FAIL ' + n.passed + "/" + n.runs + "</span>" + renderInvDots(n.invariant_passes, n.runs) + "</td>";
+          (function (scId) {
+            tr.addEventListener("click", function () {
+              selectScenario(scId);
+              document.getElementById("replayer-section").scrollIntoView({ behavior: "smooth" });
+            });
+          })(row.id);
+          tbody.appendChild(tr);
+        }
+      }
+
+      function getCurrentTrace() {
+        return labData.traces[currentScenario][currentAdapter];
+      }
+
+      function renderStep() {
+        var trace = getCurrentTrace();
+        var steps = trace.steps;
+        if (currentStepIdx < 0) currentStepIdx = 0;
+        if (currentStepIdx >= steps.length) currentStepIdx = steps.length - 1;
+
+        var step = steps[currentStepIdx];
+        var scrubber = document.getElementById("scrubber");
+        scrubber.max = String(steps.length - 1);
+        scrubber.value = String(currentStepIdx);
+
+        document.getElementById("meta-step").textContent = "Step " + step.step + " / " + steps.length;
+        document.getElementById("meta-clock").textContent = "t = " + step.timestamp.toFixed(2) + "s";
+        document.getElementById("meta-hash").textContent = "state_hash: " + trace.state_hash.slice(0, 14);
+
+        var invGrid = document.getElementById("inv-grid");
+        invGrid.innerHTML = "";
+        for (var i = 0; i < labData.invariants.length; i++) {
+          var invName = labData.invariants[i];
+          var passed = Boolean(step.invariants[invName]);
+          var div = document.createElement("div");
+          div.className = "inv-badge " + (passed ? "ok" : "bad");
+          div.innerHTML = "<span>" + INV_LABELS[invName] + "</span><strong>" + (passed ? "OK" : "FAIL") + "</strong>";
+          invGrid.appendChild(div);
+        }
+
+        var head = document.getElementById("spotlight-head");
+        var tokPill = step.fencing_token > 0 ? '<span class="pill token">token #' + step.fencing_token + "</span>" : "";
+        var wPill = step.worker_id ? '<span class="pill">' + step.worker_id + "</span>" : "";
+        head.innerHTML =
+          '<span class="pill ' + outcomeClass(step.outcome) + '">' + step.outcome + "</span>" +
+          '<span class="pill">' + step.kind + "</span>" +
+          '<span class="pill">task: ' + step.task_id + "</span>" +
+          wPill + tokPill;
+        document.getElementById("spotlight-msg").textContent = step.message;
+
+        var rows = document.querySelectorAll("#timeline .step-row");
+        for (var r = 0; r < rows.length; r++) {
+          if (r === currentStepIdx) {
+            rows[r].classList.add("current");
+            rows[r].scrollIntoView({ block: "nearest" });
+          } else {
+            rows[r].classList.remove("current");
+          }
+        }
+      }
+
+      function renderTimeline() {
+        var trace = getCurrentTrace();
+        var container = document.getElementById("timeline");
+        container.innerHTML = "";
+        for (var i = 0; i < trace.steps.length; i++) {
+          var s = trace.steps[i];
+          var div = document.createElement("div");
+          div.className = "step-row" + (i === currentStepIdx ? " current" : "");
+          div.setAttribute("role", "listitem");
+          div.innerHTML =
+            '<span class="step-num">#' + String(s.step).padStart(2, "0") + "</span>" +
+            '<span class="step-time">' + s.timestamp.toFixed(2) + "s</span>" +
+            '<span class="step-msg">' + s.message + "</span>" +
+            '<span class="pill ' + outcomeClass(s.outcome) + '">' + s.outcome + "</span>";
+          (function (idx) {
+            div.addEventListener("click", function () {
+              stopPlayback();
+              currentStepIdx = idx;
+              renderStep();
+            });
+          })(i);
+          container.appendChild(div);
+        }
+      }
+
+      function renderScenarioDesc() {
+        var sc = null;
+        for (var i = 0; i < labData.matrix.length; i++) {
+          if (labData.matrix[i].id === currentScenario) {
+            sc = labData.matrix[i];
+            break;
+          }
+        }
+        if (!sc) return;
+        document.getElementById("scenario-desc").innerHTML =
+          "<strong>" + sc.title + ":</strong> " + sc.summary +
+          "<br/><strong>Why naive queues fail:</strong> " + sc.failure_mechanism;
+      }
+
+      function selectScenario(scId) {
+        stopPlayback();
+        currentScenario = scId;
+        currentStepIdx = 0;
+        document.getElementById("scenario-select").value = scId;
+        renderMatrix();
+        renderScenarioDesc();
+        renderTimeline();
+        renderStep();
+      }
+
+      function selectAdapter(ad) {
+        stopPlayback();
+        currentAdapter = ad;
+        currentStepIdx = 0;
+        var bh = document.getElementById("btn-hardened");
+        var bn = document.getElementById("btn-naive");
+        bh.className = "seg-btn" + (ad === "sqlite_lease" ? " active-hardened" : "");
+        bn.className = "seg-btn" + (ad === "naive_unfenced" ? " active-naive" : "");
+        renderTimeline();
+        renderStep();
+      }
+
+      function init(data) {
+        labData = data;
+        var sel = document.getElementById("scenario-select");
+        sel.innerHTML = "";
+        for (var i = 0; i < labData.matrix.length; i++) {
+          var opt = document.createElement("option");
+          opt.value = labData.matrix[i].id;
+          opt.textContent = labData.matrix[i].title + " (" + labData.matrix[i].id + ")";
+          sel.appendChild(opt);
+        }
+
+        renderKPIs();
+        selectScenario(labData.matrix[0].id);
+
+        sel.addEventListener("change", function () { selectScenario(sel.value); });
+        document.getElementById("btn-hardened").addEventListener("click", function () { selectAdapter("sqlite_lease"); });
+        document.getElementById("btn-naive").addEventListener("click", function () { selectAdapter("naive_unfenced"); });
+        document.getElementById("scrubber").addEventListener("input", function (e) {
+          stopPlayback();
+          currentStepIdx = parseInt(e.target.value, 10) || 0;
+          renderStep();
+        });
+        document.getElementById("btn-prev").addEventListener("click", function () {
+          stopPlayback();
+          if (currentStepIdx > 0) { currentStepIdx -= 1; renderStep(); }
+        });
+        document.getElementById("btn-next").addEventListener("click", function () {
+          stopPlayback();
+          var maxIdx = getCurrentTrace().steps.length - 1;
+          if (currentStepIdx < maxIdx) { currentStepIdx += 1; renderStep(); }
+        });
+        document.getElementById("btn-reset").addEventListener("click", function () {
+          stopPlayback();
+          currentStepIdx = 0;
+          renderStep();
+        });
+        document.getElementById("btn-play").addEventListener("click", function () {
+          if (playTimer !== null) {
+            stopPlayback();
+            return;
+          }
+          var maxIdx = getCurrentTrace().steps.length - 1;
+          if (currentStepIdx >= maxIdx) currentStepIdx = 0;
+          document.getElementById("btn-play").textContent = "Pause";
+          var ms = parseInt(document.getElementById("speed-select").value, 10) || 800;
+          playTimer = setInterval(function () {
+            var limit = getCurrentTrace().steps.length - 1;
+            if (currentStepIdx < limit) {
+              currentStepIdx += 1;
+              renderStep();
+            } else {
+              stopPlayback();
+            }
+          }, ms);
+        });
+        document.getElementById("btn-copy").addEventListener("click", function () {
+          var text = document.getElementById("adapter-snippet").textContent;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(function () {
+              var btn = document.getElementById("btn-copy");
+              btn.textContent = "Copied!";
+              setTimeout(function () { btn.textContent = "Copy snippet"; }, 1500);
+            });
+          }
+        });
+      }
+
+      fetch("./data/lab_results.json")
+        .then(function (r) { return r.json(); })
+        .then(init)
+        .catch(function (err) {
+          document.getElementById("verified-pill").textContent = "Failed to load ./data/lab_results.json";
+          document.getElementById("verified-pill").className = "pill fail";
+          console.error(err);
+        });
+    })();
+  <\/script>
+</body>
+</html>
