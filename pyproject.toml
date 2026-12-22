@@ -17,7 +17,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=9.2.0", "ruff>=0.17.6", "mypy>=1.18", "hypothesis>=6.174"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.6", "mypy>=1.18", "hypothesis>=6.177.1"]
 
 [project.scripts]
 agent-queue = "agent_queue.cli:main"
